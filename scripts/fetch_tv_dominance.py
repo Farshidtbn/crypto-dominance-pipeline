@@ -21,22 +21,22 @@ DOMINANCE_SYMBOLS = [
 ]
 
 INTERVALS = {
-    "1m": Interval.in_1_minute,
-    "3m": Interval.in_3_minute,
-    "5m": Interval.in_5_minute,
-    "15m": Interval.in_15_minute,
-    "30m": Interval.in_30_minute,
-    "45m": Interval.in_45_minute,
-    "1h": Interval.in_1_hour,
-    "2h": Interval.in_2_hour,
-    "3h": Interval.in_3_hour,
-    "4h": Interval.in_4_hour,
-    "1D": Interval.in_daily,
-    "1W": Interval.in_weekly,
-    "1M": Interval.in_monthly,
-    "3M": Interval.in_3_month,
-    "6M": Interval.in_6_month,
-    "12M": Interval.in_12_month,
+    "1m":   Interval.in_1_minute,
+    "3m":   Interval.in_3_minute,
+    "5m":   Interval.in_5_minute,
+    "15m":  Interval.in_15_minute,
+    "30m":  Interval.in_30_minute,
+    "45m":  Interval.in_45_minute,
+    "1h":   Interval.in_1_hour,
+    "2h":   Interval.in_2_hour,
+    "3h":   Interval.in_3_hour,
+    "4h":   Interval.in_4_hour,
+    "1D":   Interval.in_daily,
+    "1W":   Interval.in_weekly,
+    "1M":   Interval.in_monthly,
+    "3M":   Interval.in_3_monthly,   # ← اصلاح شد
+    "6M":   Interval.in_6_monthly,   # ← اصلاح شد
+    "12M":  Interval.in_12_monthly,  # ← اصلاح شد
 }
 
 BACKFILL_INTERVALS = {"1D", "1W", "1M", "3M", "6M", "12M"}
