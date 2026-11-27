@@ -42,13 +42,11 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts/
-      - name: Merge shards
-        run: |
+      - run: |
           mkdir -p data/tv
           find artifacts -name '*.cpk' -exec cp -f {} data/tv/ \;
           echo "Merged $(find data/tv -name '*.cpk' | wc -l) files"
-      - name: Commit and push
-        run: |
+      - run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add data/tv/
