@@ -1,0 +1,56 @@
+name: Update Dominance Hourly
+
+on:
+  schedule:
+    - cron: '0 * * * *'
+  workflow_dispatch:
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r requirements.txt
+      - run: python scripts/fetch_tv_dominance.py
+        env:
+          SHARD_INDEX: ${{ matrix.shard }}
+          SHARD_TOTAL: 20
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shard-${{ matrix.shard }}
+          path: data/tv/
+          if-no-files-found: warn
+          retention-days: 1
+
+  merge:
+    needs: update
+    if: ${{ always() && needs.update.result != 'cancelled' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts/
+      - name: Merge shards
+        run: |
+          mkdir -p data/tv
+          find artifacts -name '*.cpk' -exec cp -f {} data/tv/ \;
+          echo "Merged $(find data/tv -name '*.cpk' | wc -l) files"
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/tv/
+          git diff --cached --quiet || git commit -m "chore: hourly $(date -u +'%Y-%m-%dT%H')"
+          git push
