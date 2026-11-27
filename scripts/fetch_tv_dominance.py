@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""fetch_tv_dominance.py — استخراج دامیننس‌های TradingView در همه تایم‌فریم‌ها"""
+"""fetch_tv_dominance.py — استخراج دامیننس‌های TradingView در همه تایم‌فریم‌های موجود"""
 import sys
 from pathlib import Path
 from datetime import datetime, timezone
@@ -12,7 +12,6 @@ from cpk_utils import save_df_as_cpk, append_df_to_monthly_cpk
 TV_DIR = Path("data/tv")
 TV_DIR.mkdir(parents=True, exist_ok=True)
 
-# نمادهای دامیننس در TradingView
 DOMINANCE_SYMBOLS = [
     "TOTAL", "TOTAL2", "TOTAL3", "TOTALES", "TOTAL2ES", "TOTAL3ES",
     "OTHERS", "TOTALE50", "TOTALE100", "TOTALDEFI",
@@ -20,27 +19,42 @@ DOMINANCE_SYMBOLS = [
     "SOL.D", "XRP.D", "BNB.D", "ADA.D", "DOGE.D", "DOT.D", "LINK.D",
 ]
 
-INTERVALS = {
-    "1m":   Interval.in_1_minute,
-    "3m":   Interval.in_3_minute,
-    "5m":   Interval.in_5_minute,
-    "15m":  Interval.in_15_minute,
-    "30m":  Interval.in_30_minute,
-    "45m":  Interval.in_45_minute,
-    "1h":   Interval.in_1_hour,
-    "2h":   Interval.in_2_hour,
-    "3h":   Interval.in_3_hour,
-    "4h":   Interval.in_4_hour,
-    "1D":   Interval.in_daily,
-    "1W":   Interval.in_weekly,
-    "1M":   Interval.in_monthly,
-    "3M":   Interval.in_3_monthly,   # ← اصلاح شد
-    "6M":   Interval.in_6_monthly,   # ← اصلاح شد
-    "12M":  Interval.in_12_monthly,  # ← اصلاح شد
+# نام‌های احتمالی هر تایم‌فریم در نسخه‌های مختلف کتابخانه
+_INTERVAL_CANDIDATES = {
+    "1m":   ["in_1_minute"],
+    "3m":   ["in_3_minute"],
+    "5m":   ["in_5_minute"],
+    "15m":  ["in_15_minute"],
+    "30m":  ["in_30_minute"],
+    "45m":  ["in_45_minute"],
+    "1h":   ["in_1_hour"],
+    "2h":   ["in_2_hour"],
+    "3h":   ["in_3_hour"],
+    "4h":   ["in_4_hour"],
+    "1D":   ["in_daily"],
+    "1W":   ["in_weekly"],
+    "1M":   ["in_monthly"],
+    "3M":   ["in_3_monthly", "in_3_month"],
+    "6M":   ["in_6_monthly", "in_6_month"],
+    "12M":  ["in_12_monthly", "in_12_month"],
 }
 
-BACKFILL_INTERVALS = {"1D", "1W", "1M", "3M", "6M", "12M"}
-INCREMENTAL_INTERVALS = {"1m", "3m", "5m", "15m", "30m", "45m", "1h", "2h", "3h", "4h"}
+# ساخت دیکشنری فقط با تایم‌فریم‌هایی که در این نسخه وجود دارند
+INTERVALS = {}
+for label, candidates in _INTERVAL_CANDIDATES.items():
+    for attr in candidates:
+        if hasattr(Interval, attr):
+            INTERVALS[label] = getattr(Interval, attr)
+            break
+    else:
+        print(f"⚠️ تایم‌فریم {label} در این نسخه موجود نیست، رد شد.")
+
+print(f"📋 تایم‌فریم‌های در دسترس: {list(INTERVALS.keys())}")
+
+# تعیین پویا: هر تایم‌فریم روزانه یا بالاتر → backfill؛ بقیه → incremental
+DAILY_OR_HIGHER = {"1D", "1W", "1M", "3M", "6M", "12M"}
+BACKFILL_INTERVALS = {k for k in INTERVALS if k in DAILY_OR_HIGHER}
+INCREMENTAL_INTERVALS = {k for k in INTERVALS if k not in DAILY_OR_HIGHER}
 
 N_BARS_BACKFILL = 5000
 N_BARS_INCREMENTAL = 500
