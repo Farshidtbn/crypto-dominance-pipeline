@@ -1,7 +1,9 @@
 name: Backfill Dominance
 
 on:
-  workflow_dispatch:   # فقط دستی
+  schedule:
+    - cron: '0 2 * * *'   # روزانه ۲:۰۰ UTC — فقط اگر backfill done نباشد
+  workflow_dispatch:
 
 jobs:
   update:
@@ -25,7 +27,7 @@ jobs:
           BACKFILL_MODE: "1"
       - uses: actions/upload-artifact@v4
         with:
-          name: backfill-shard-${{ matrix.shard }}
+          name: bf-shard-${{ matrix.shard }}
           path: data/tv/
           if-no-files-found: warn
           retention-days: 1
@@ -48,6 +50,6 @@ jobs:
       - run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/tv/ data/tv_failed_items.txt
+          git add data/tv/ data/tv_failed_items.txt data/.backfill_dominance_done 2>/dev/null || true
           git diff --cached --quiet || git commit -m "chore: backfill $(date -u +'%Y-%m-%d')"
           git push
