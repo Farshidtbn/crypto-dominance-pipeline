@@ -2,11 +2,11 @@ name: Update Exchanges
 
 on:
   schedule:
-    - cron: '0 4 * * *'
+    - cron: '0 4 * * *'   # روزانه ۴:۰۰ UTC
   workflow_dispatch:
 
 jobs:
-  update:
+  ccxt:
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -20,20 +20,45 @@ jobs:
         with:
           python-version: '3.11'
       - run: pip install -r requirements.txt
-      - run: python scripts/fetch_all_exchanges.py
+      - run: python scripts/fetch_ccxt_all.py
         env:
           SHARD_INDEX: ${{ matrix.shard }}
           SHARD_TOTAL: 20
       - uses: actions/upload-artifact@v4
         with:
-          name: ex-shard-${{ matrix.shard }}
+          name: ccxt-shard-${{ matrix.shard }}
+          path: data/exchanges/
+          if-no-files-found: warn
+          retention-days: 1
+
+  tv:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0,1,2,3,4,5,6,7,8,9]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r requirements.txt
+      - run: python scripts/fetch_tv_exchanges.py
+        env:
+          SHARD_INDEX: ${{ matrix.shard }}
+          SHARD_TOTAL: 10
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tvex-shard-${{ matrix.shard }}
           path: data/exchanges/
           if-no-files-found: warn
           retention-days: 1
 
   merge:
-    needs: update
-    if: ${{ always() && needs.update.result != 'cancelled' }}
+    needs: [ccxt, tv]
+    if: ${{ always() && needs.ccxt.result != 'cancelled' && needs.tv.result != 'cancelled' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
