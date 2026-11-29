@@ -1,0 +1,38 @@
+name: Retry TV Failures
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+jobs:
+  retry:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r requirements.txt
+      - id: check
+        run: |
+          if [ -f data/tv_failed_items.txt ] && [ -s data/tv_failed_items.txt ]; then
+            echo "have=true" >> $GITHUB_OUTPUT
+            wc -l data/tv_failed_items.txt
+          else
+            echo "have=false" >> $GITHUB_OUTPUT
+          fi
+      - if: steps.check.outputs.have == 'true'
+        run: python scripts/fetch_tv_dominance.py
+        env:
+          SHARD_INDEX: "0"
+          SHARD_TOTAL: "1"
+      - if: steps.check.outputs.have == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/tv/ data/tv_failed_items.txt
+          git diff --cached --quiet || git commit -m "chore: retry tv $(date -u +'%Y-%m-%dT%H:%M')"
+          git push
