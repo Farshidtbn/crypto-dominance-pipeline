@@ -1,39 +1,3 @@
-name: Backfill Dominance
-
-on:
-  schedule:
-    - cron: '0 2 * * *'   # روزانه ۲:۰۰ UTC — فقط اگر backfill done نباشد
-  workflow_dispatch:
-
-jobs:
-  update:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-      - run: pip install -r requirements.txt
-      - run: python scripts/fetch_tv_dominance.py
-        env:
-          SHARD_INDEX: ${{ matrix.shard }}
-          SHARD_TOTAL: 20
-          BACKFILL_MODE: "1"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: bf-shard-${{ matrix.shard }}
-          path: |
-            data/tv/
-            data/.backfill_dominance_done
-          if-no-files-found: warn
-          retention-days: 1
-
   merge:
     needs: update
     if: ${{ always() && needs.update.result != 'cancelled' }}
@@ -50,11 +14,6 @@ jobs:
           find artifacts -name '*.cpk' -exec cp -f {} data/tv/ \;
           find artifacts -name '.backfill_dominance_done' -exec cp -f {} data/ \; 2>/dev/null || true
           echo "CPK files: $(find data/tv -name '*.cpk' | wc -l)"
-          if [ -f data/.backfill_dominance_done ]; then
-            echo "✅ backfill_dominance_done marker exists"
-          else
-            echo "⚠️ marker missing - next cron will re-backfill"
-          fi
       - run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -62,4 +21,17 @@ jobs:
           [ -f data/.backfill_dominance_done ] && git add data/.backfill_dominance_done || true
           git add data/tv_failed_items.txt 2>/dev/null || true
           git diff --cached --quiet || git commit -m "chore: backfill $(date -u +'%Y-%m-%d')"
-          git push
+          
+          # Retry با pull --rebase (تا ۵ بار)
+          for i in 1 2 3 4 5; do
+            echo "=== Attempt $i ==="
+            if git push origin main 2>&1; then
+              echo "✅ Push succeeded"
+              exit 0
+            fi
+            echo "⚠️ Push failed, retrying in 15s..."
+            sleep 15
+            git pull --rebase origin main || true
+          done
+          echo "❌ Push failed after 5 attempts"
+          exit 1
