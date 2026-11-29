@@ -2,14 +2,18 @@ name: Compute Dominance
 
 on:
   schedule:
-    - cron: '0 6 * * *'   # روزانه ۶:۰۰ UTC
+    - cron: '0 6 * * *'
   workflow_dispatch:
 
 jobs:
   compute:
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0,1,2,3,4,5,6,7,8,9]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -17,9 +21,34 @@ jobs:
           python-version: '3.11'
       - run: pip install -r requirements.txt
       - run: python scripts/compute_dominance.py
+        env:
+          SHARD_INDEX: ${{ matrix.shard }}
+          SHARD_TOTAL: 10
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dom-shard-${{ matrix.shard }}
+          path: data/dominance_computed/
+          if-no-files-found: warn
+          retention-days: 1
+
+  merge:
+    needs: compute
+    if: ${{ always() && needs.compute.result != 'cancelled' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts/
+      - run: |
+          mkdir -p data/dominance_computed
+          find artifacts -name '*.cpk' -exec cp -f {} data/dominance_computed/ \;
+          echo "Files: $(find data/dominance_computed -name '*.cpk' | wc -l)"
       - run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/dominance_computed/ data/cg_symbols.txt
-          git diff --cached --quiet || git commit -m "chore: dominance $(date -u +'%Y-%m-%d')"
+          git add data/dominance_computed/
+          git diff --cached --quiet || git commit -m "chore: compute $(date -u +'%Y-%m-%d')"
           git push
