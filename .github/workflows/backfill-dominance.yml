@@ -25,6 +25,8 @@ jobs:
           SHARD_INDEX: ${{ matrix.shard }}
           SHARD_TOTAL: 20
           BACKFILL_MODE: "1"
+          TV_USERNAME: ${{ secrets.TV_USERNAME }}
+          TV_PASSWORD: ${{ secrets.TV_PASSWORD }}
       - uses: actions/upload-artifact@v4
         with:
           name: bf-shard-${{ matrix.shard }}
@@ -50,6 +52,7 @@ jobs:
           find artifacts -name '*.cpk' -exec cp -f {} data/tv/ \;
           find artifacts -name '.backfill_dominance_done' -exec cp -f {} data/ \; 2>/dev/null || true
           echo "CPK files: $(find data/tv -name '*.cpk' | wc -l)"
+          du -sh data/tv/
       - run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
