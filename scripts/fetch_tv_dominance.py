@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""fetch_tv_dominance.py — TV dominance با state check برای اتوماسیون کامل"""
+"""fetch_tv_dominance.py — TV dominance با login، fallback به anonymous، state check"""
 import os, sys, time
 from pathlib import Path
 from datetime import datetime, timezone
@@ -35,7 +35,9 @@ def fetch_symbols_from_screener():
     except Exception as e:
         print(f"❌ Screener: {e}"); return []
 
-FALLBACK = ["BTC.D","ETH.D","USDT.D","USDC.D","TOTAL","TOTAL2","TOTAL3","BNB.D","SOL.D","XRP.D"]
+FALLBACK = ["BTC.D","ETH.D","USDT.D","USDC.D","TOTAL","TOTAL2","TOTAL3","BNB.D","SOL.D","XRP.D",
+            "DOGE.D","ADA.D","TRX.D","TON.D","AVAX.D","SHIB.D","DOT.D","LINK.D","BCH.D","NEAR.D",
+            "LTC.D","ICP.D","UNI.D","APT.D","FIL.D","HBAR.D","ARB.D","OP.D","INJ.D","VET.D"]
 
 if SYMBOLS_FILE.exists():
     ALL_SYMBOLS = [l.strip() for l in SYMBOLS_FILE.read_text(encoding="utf-8").splitlines() if l.strip()]
@@ -77,15 +79,54 @@ INCREMENTAL_INTERVALS = {k for k in INTERVALS if k not in DAILY_OR_HIGHER}
 N_BARS_BACKFILL = 5000
 N_BARS_INCREMENTAL = 500
 
-# حالت backfill: اگر BACKFILL_MODE=1 و فایل done وجود ندارد
 _requested_backfill = os.environ.get("BACKFILL_MODE", "0") == "1"
 IS_BACKFILL = _requested_backfill and not BACKFILL_DONE_FILE.exists()
 if _requested_backfill and BACKFILL_DONE_FILE.exists():
-    print("✅ Backfill already done → switching to incremental")
+    print("✅ Backfill already done → incremental")
 print(f"🔧 Mode: {'BACKFILL' if IS_BACKFILL else 'INCREMENTAL'}")
 
-def fetch_one(tv, symbol, interval_name, n_bars):
-    for attempt in range(1, 3):
+
+# ============ LOGIN WITH FALLBACK ============
+def make_tv_client():
+    """با login امتحان می‌کند، اگر fail شد fallback به anonymous"""
+    user = os.environ.get("TV_USERNAME", "").strip()
+    pwd = os.environ.get("TV_PASSWORD", "").strip()
+    
+    if user and pwd:
+        try:
+            print(f"🔐 Attempting login as '{user}'...")
+            tv = TvDatafeed(username=user, password=pwd)
+            # تست سریع: یک نماد اصلی بگیر
+            test = tv.get_hist(symbol="BTC.D", exchange="CRYPTOCAP", 
+                              interval=Interval.in_daily, n_bars=10)
+            if test is not None and not test.empty:
+                print(f"✅ Login OK - test BTC.D returned {len(test)} bars")
+                return tv, True
+            else:
+                print("⚠️ Login returned empty - falling back to anonymous")
+        except Exception as e:
+            print(f"⚠️ Login failed: {e} - falling back to anonymous")
+    else:
+        print("ℹ️ No TV_USERNAME/TV_PASSWORD - using anonymous")
+    
+    try:
+        tv = TvDatafeed()
+        test = tv.get_hist(symbol="BTC.D", exchange="CRYPTOCAP",
+                          interval=Interval.in_daily, n_bars=10)
+        if test is not None and not test.empty:
+            print(f"✅ Anonymous OK - test BTC.D returned {len(test)} bars")
+        else:
+            print("⚠️ Anonymous returned empty for BTC.D - data may be limited")
+        return tv, False
+    except Exception as e:
+        print(f"❌ Anonymous client failed: {e}")
+        return TvDatafeed(), False
+
+
+def fetch_one(tv, symbol, interval_name, n_bars, is_logged_in):
+    """اگر login باشد، ۲ retry؛ اگر anonymous باشد، ۱ تلاش"""
+    max_attempts = 2 if is_logged_in else 1
+    for attempt in range(1, max_attempts + 1):
         try:
             df = tv.get_hist(symbol=symbol, exchange="CRYPTOCAP",
                              interval=INTERVALS[interval_name], n_bars=n_bars)
@@ -97,19 +138,23 @@ def fetch_one(tv, symbol, interval_name, n_bars):
                 return "ok", df[keep].sort_values("timestamp").reset_index(drop=True)
             return "empty", pd.DataFrame()
         except Exception as e:
-            if attempt < 2: time.sleep(3)
+            if attempt < max_attempts:
+                time.sleep(3)
     return "failed", pd.DataFrame()
 
+
 def main():
-    tv = TvDatafeed()
+    tv, is_logged_in = make_tv_client()
+    print(f"🔧 Login status: {'AUTHENTICATED' if is_logged_in else 'ANONYMOUS'}")
+    
     new_failures = []
     stats = {"ok": 0, "empty": 0, "failed": 0, "skip": 0}
     today_utc = datetime.now(timezone.utc).date()
 
-    # Retry failedهای قبلی
+    # Retry failedها
     prev_failed = load_failed()
     if prev_failed:
-        print(f"♻️ Retrying {len(prev_failed)} failures")
+        print(f"♻️ Retrying {len(prev_failed)} previous failures")
         still = []
         for item in prev_failed:
             parts = item.split("|")
@@ -117,7 +162,7 @@ def main():
             sym, tf = parts
             if tf not in INTERVALS: continue
             n_bars = N_BARS_BACKFILL if tf in BACKFILL_INTERVALS else N_BARS_INCREMENTAL
-            status, df = fetch_one(tv, sym, tf, n_bars)
+            status, df = fetch_one(tv, sym, tf, n_bars, is_logged_in)
             if status == "ok":
                 out = TV_DIR / f"{sym}_{tf}.cpk"
                 if tf in BACKFILL_INTERVALS: save_df_as_cpk(df, out)
@@ -127,9 +172,11 @@ def main():
         save_failed(still)
 
     # پردازش اصلی
-    for symbol in DOMINANCE_SYMBOLS:
+    for i, symbol in enumerate(DOMINANCE_SYMBOLS, 1):
+        if i % 20 == 0:
+            print(f"[{i}/{len(DOMINANCE_SYMBOLS)}] {symbol}")
         for interval_name in INTERVALS:
-            time.sleep(0.2)
+            time.sleep(0.3)
             if interval_name in BACKFILL_INTERVALS:
                 out = TV_DIR / f"{symbol}_{interval_name}.cpk"
                 if out.exists() and not IS_BACKFILL:
@@ -141,13 +188,14 @@ def main():
             else:
                 n_bars = N_BARS_INCREMENTAL
 
-            status, df = fetch_one(tv, symbol, interval_name, n_bars)
+            status, df = fetch_one(tv, symbol, interval_name, n_bars, is_logged_in)
             stats[status] += 1
             if status == "ok":
                 if interval_name in BACKFILL_INTERVALS:
                     save_df_as_cpk(df, TV_DIR / f"{symbol}_{interval_name}.cpk")
                 else:
                     append_df_to_monthly_cpk(df, TV_DIR, symbol, interval_name)
+                print(f"  ✅ {symbol}@{interval_name}: {len(df)}")
             elif status == "failed":
                 new_failures.append(f"{symbol}|{interval_name}")
 
@@ -156,10 +204,17 @@ def main():
     print(f"\n📊 Stats: {stats}")
     print(f"📋 Total failed: {len(load_failed())}")
 
-    # علامت backfill done
-    if IS_BACKFILL:
+    # فقط اگر حداقل ۵۰٪ موفقیت داشت، marker بساز
+    total_attempted = stats["ok"] + stats["empty"] + stats["failed"]
+    success_rate = stats["ok"] / max(total_attempted, 1)
+    print(f"📈 Success rate: {success_rate*100:.1f}%")
+    
+    if IS_BACKFILL and success_rate > 0.5 and stats["ok"] > 100:
         BACKFILL_DONE_FILE.write_text(datetime.now(timezone.utc).isoformat())
         print("✅ Backfill DONE - future runs will be incremental")
+    elif IS_BACKFILL:
+        print(f"⚠️ Backfill NOT marked done (success rate {success_rate*100:.1f}% < 50% or ok < 100)")
+        print("   → Next run will retry backfill")
 
     sys.exit(0)
 
