@@ -1,0 +1,58 @@
+name: CMC Historical
+
+on:
+  schedule:
+    - cron: '0 6 * * 0'   # هر یکشنبه
+  workflow_dispatch:
+
+jobs:
+  scrape:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        shard: [0,1,2,3,4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -r requirements.txt
+      - run: python scripts/fetch_cmc_historical.py
+        env:
+          SHARD_INDEX: ${{ matrix.shard }}
+          SHARD_TOTAL: 5
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cmc-shard-${{ matrix.shard }}
+          path: |
+            data/cmc_historical/
+            data/cmc_failed.txt
+          retention-days: 3
+
+  merge:
+    needs: scrape
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: artifacts/ }
+      - run: |
+          mkdir -p data/cmc_historical
+          find artifacts -name 'snapshot_*' -exec cp -f {} data/cmc_historical/ \;
+          find artifacts -name 'cmc_failed.txt' -exec cp -f {} data/ \; 2>/dev/null || true
+          echo "Snapshots: $(ls data/cmc_historical/ 2>/dev/null | wc -l)"
+          du -sh data/cmc_historical/
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/cmc_historical/ data/cmc_failed.txt 2>/dev/null || true
+          git diff --cached --quiet || git commit -m "chore: cmc historical $(date -u +'%Y-%m-%d')"
+          for i in 1 2 3 4 5; do git push && exit 0; sleep 20; git pull --rebase || true; done
+          exit 1
