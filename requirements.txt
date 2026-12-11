@@ -3,4 +3,7 @@ pandas
 numpy
 websocket-client
 tvdatafeed-enhanced
+tvkit
 ccxt
+beautifulsoup4
+lxml
