@@ -1,0 +1,63 @@
+name: CG Dominance
+
+on:
+  schedule:
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions: { contents: read }
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        shard: [0,1,2,3,4,5,6,7,8,9]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -r requirements.txt
+      - run: python scripts/fetch_coingecko_dominance.py
+        env:
+          CG_MODE: fetch
+          SHARD_INDEX: ${{ matrix.shard }}
+          SHARD_TOTAL: 10
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cg-shard-${{ matrix.shard }}
+          path: |
+            data/cg_mcap/
+            data/cg_state/coins.json
+          retention-days: 2
+
+  aggregate:
+    needs: fetch
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: artifacts/ }
+      - run: |
+          mkdir -p data/cg_mcap data/cg_state
+          find artifacts -name '*.cpk' -exec cp -f {} data/cg_mcap/ \;
+          find artifacts -name 'coins.json' -exec cp -f {} data/cg_state/ \; 2>/dev/null || true
+          echo "mcap files: $(ls data/cg_mcap/*.cpk 2>/dev/null | wc -l)"
+      - run: python scripts/fetch_coingecko_dominance.py
+        env:
+          CG_MODE: aggregate
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/cg_mcap/ data/dominance_computed/ data/cg_state/ 2>/dev/null || true
+          git diff --cached --quiet || git commit -m "chore: cg dominance $(date -u +'%Y-%m-%d')"
+          for i in 1 2 3 4 5; do
+            git push origin main 2>&1 && exit 0
+            sleep 20; git pull --rebase origin main || true
+          done
+          exit 1
