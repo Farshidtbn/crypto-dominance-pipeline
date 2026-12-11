@@ -1,0 +1,45 @@
+name: Binance All
+on:
+  schedule: [{cron: '0 4 * * *'}]
+  workflow_dispatch:
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions: { contents: read }
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        shard: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -r requirements.txt
+      - run: python scripts/fetch_binance_all.py
+        env: { SHARD_INDEX: '${{ matrix.shard }}', SHARD_TOTAL: '20' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bn-${{ matrix.shard }}
+          path: data/binance/
+          retention-days: 2
+  merge:
+    needs: update
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: artifacts/ }
+      - run: |
+          mkdir -p data/binance
+          find artifacts -name '*.cpk' -exec cp -f {} data/binance/ \;
+          echo "Files: $(ls data/binance/*.cpk | wc -l)"
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/binance/
+          git diff --cached --quiet || git commit -m "chore: binance $(date -u +'%Y-%m-%d')"
+          for i in 1 2 3 4 5; do git push && exit 0; sleep 20; git pull --rebase || true; done
